@@ -45,7 +45,10 @@ final class AppBehavior: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            DockStore.shared.showToast("Autostart konnte nicht \(on ? "eingeschaltet" : "ausgeschaltet") werden: \(error.localizedDescription)", error: true)
+            DockStore.shared.showToast(on
+                ? String(localized: "Autostart konnte nicht eingeschaltet werden: \(error.localizedDescription)")
+                : String(localized: "Autostart konnte nicht ausgeschaltet werden: \(error.localizedDescription)"),
+                error: true)
         }
         refresh()
         if needsApproval { SMAppService.openSystemSettingsLoginItems() }

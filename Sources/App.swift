@@ -15,6 +15,11 @@ struct DockOrganizerApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .importExport) {
+                Button("Profile importieren …") { store.importProfiles() }
+                Button("Alle Profile exportieren …") { store.exportAllProfiles() }
+                    .disabled(store.profiles.isEmpty)
+            }
         }
 
         MenuBarExtra("Dock Organizer", systemImage: "dock.rectangle") {

@@ -100,7 +100,7 @@ final class DockStore: ObservableObject {
         toast = t
         // Fehler auch ohne offenes Fenster sichtbar machen (z. B. nach Wechsel per Tastenkürzel)
         if error && !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            HUD.shared.show("Dock nicht vollständig übernommen", subtitle: "Bitte erneut anwenden",
+            HUD.shared.show(String(localized: "Dock nicht vollständig übernommen"), subtitle: String(localized: "Bitte erneut anwenden"),
                             symbol: "exclamationmark.triangle")
         }
         // Fehler (mit Liste fehlender Einträge) länger stehen lassen
@@ -111,7 +111,7 @@ final class DockStore: ObservableObject {
 
     func apply(message: String? = nil, saveIntoProfile: Bool = true) {
         let target = editorProfile
-        let msg = message ?? (savesIntoActiveProfile ? "Dock aktualisiert · gespeichert in „\(target!.name)“" : "Dock aktualisiert")
+        let msg = message ?? (savesIntoActiveProfile ? String(localized: "Dock aktualisiert · gespeichert in „\(target!.name)“") : String(localized: "Dock aktualisiert"))
         // Genau das, was ins Dock geschrieben wird (inkl. „Profile“-Stapel) – danach wird dagegen geprüft.
         let writeApps = apps.map(\.raw)
         let writeOthers = othersForWriting().map(\.raw)
@@ -142,8 +142,9 @@ final class DockStore: ObservableObject {
     private var applyGeneration = 0
     private var lastRestart = Date.distantPast
     private var pendingRestart: DispatchWorkItem?
-    /// Mindestabstand zwischen zwei Dock-Neustarts – das Dock braucht so lange zum Hochfahren.
-    private static let restartGap: TimeInterval = 1.0
+    /// Mindestabstand zwischen zwei Dock-Neustarts. Seit das Dock per SIGKILL beendet wird, kann es
+    /// nichts mehr zurückschreiben; der Abstand fasst nur noch sehr schnelle Wechsel zusammen.
+    private static let restartGap: TimeInterval = 0.5
 
     /// Dock neu starten – bei schnell aufeinanderfolgenden Wechseln zusammengefasst.
     /// Wird das Dock beendet, während es noch hochfährt, schreibt es teils seinen alten Stand zurück.
@@ -168,28 +169,47 @@ final class DockStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
-    /// Schreibt, startet das Dock neu und prüft danach. Das Dock speichert beim Beenden manchmal
-    /// seinen alten Stand zurück – dann wird automatisch noch einmal geschrieben.
+    /// Wie lange das neue Dock laufen muss, bevor sein Stand geprüft wird (es schreibt beim Start IDs zurück)
+    private static let settleTime: TimeInterval = 0.6
+    private static let pollInterval: TimeInterval = 0.25
+    /// Spätestens dann wird geprüft, auch wenn kein neues Dock erkannt wurde
+    private static let checkTimeout: TimeInterval = 4
+    private static let maxAttempts = 3
+
+    /// Schreibt, startet das Dock neu und prüft, sobald das neue Dock läuft. Passt der Stand nicht,
+    /// wird sofort noch einmal geschrieben und neu gestartet (bis zu `maxAttempts`-mal).
     private func writeAndVerify(apps: [[String: Any]], others: [[String: Any]], settings: [String: Any],
                                 message: String, attempt: Int, generation: Int) {
+        let oldPID = DockPrefs.dockPID
+        let started = Date()
         writeToDock(apps: apps, others: others, settings: settings)
         let expectedApps = apps.map { DockItem(raw: $0) }.map(Self.signature)
         let expectedOthers = others.map { DockItem(raw: $0) }.map(Self.signature)
 
-        func check(_ remaining: Int) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+        /// Neues Dock läuft und hatte Zeit, seinen geladenen Stand zurückzuschreiben?
+        /// Die Startzeit wird selbst gemessen (ab dem ersten Sehen der neuen Prozess-ID) –
+        /// `launchDate` fehlt direkt nach dem Start oft und würde sonst sofort „fertig“ melden.
+        var newDockSeen: Date?
+        func newDockSettled() -> Bool {
+            guard pendingRestart == nil, let pid = DockPrefs.dockPID, pid != oldPID else { return false }
+            if newDockSeen == nil { newDockSeen = Date() }
+            return Date().timeIntervalSince(newDockSeen!) >= Self.settleTime
+        }
+
+        func check() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.pollInterval) { [weak self] in
                 // Inzwischen neu angewendet oder im Editor geändert → diese Prüfung ist veraltet
                 guard let self, self.applyGeneration == generation, !self.hasChanges else { return }
-                // Neustart noch nicht passiert (zusammengefasst) → etwas später prüfen
-                if self.pendingRestart != nil { check(remaining); return }
+                if !newDockSettled() && Date().timeIntervalSince(started) < Self.checkTimeout {
+                    check(); return
+                }
                 self.reload()
                 let ok = self.apps.map(Self.signature) == expectedApps
                     && self.others.map(Self.signature) == expectedOthers
+                dockLog.notice("Prüfung Versuch \(attempt): \(ok ? "ok" : "falsch", privacy: .public) nach \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 if ok {
                     self.showToast(message)
-                } else if remaining > 0 {
-                    check(remaining - 1)          // Dock braucht evtl. noch etwas länger
-                } else if attempt < 2 {
+                } else if attempt < Self.maxAttempts {
                     self.writeAndVerify(apps: apps, others: others, settings: settings,
                                         message: message, attempt: attempt + 1, generation: generation)
                 } else {
@@ -197,13 +217,15 @@ final class DockStore: ObservableObject {
                         .subtracting(self.apps.map(Self.signature) + self.others.map(Self.signature))
                     let names = (apps + others).map { DockItem(raw: $0) }
                         .filter { missing.contains(Self.signature($0)) }.map(\.label)
-                    let detail = names.isEmpty ? "" : " Fehlt: " + names.prefix(3).joined(separator: ", ")
-                        + (names.count > 3 ? " …" : "")
-                    self.showToast("Das Dock hat die Änderung nicht vollständig übernommen – bitte erneut anwenden.\(detail)", error: true)
+                    let list = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " …" : "")
+                    self.showToast(names.isEmpty
+                        ? String(localized: "Das Dock hat die Änderung nicht vollständig übernommen – bitte erneut anwenden.")
+                        : String(localized: "Das Dock hat die Änderung nicht vollständig übernommen – bitte erneut anwenden. Fehlt: \(list)"),
+                        error: true)
                 }
             }
         }
-        check(2)
+        check()
     }
 
     /// Vergleichswert eines Eintrags – unabhängig von GUIDs, die das Dock beim Neustart ergänzt.
@@ -241,7 +263,7 @@ final class DockStore: ObservableObject {
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Hinzufügen"
+        panel.prompt = String(localized: "Hinzufügen")
         if panel.runModal() == .OK { add(urls: panel.urls) }
     }
 
@@ -251,7 +273,7 @@ final class DockStore: ObservableObject {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        panel.prompt = "Hinzufügen"
+        panel.prompt = String(localized: "Hinzufügen")
         if panel.runModal() == .OK { add(urls: panel.urls) }
     }
 
@@ -369,7 +391,7 @@ final class DockStore: ObservableObject {
 
     func duplicateProfile(_ id: UUID) -> DockProfile? {
         guard let p = profiles.first(where: { $0.id == id }) else { return nil }
-        var copy = DockProfile(name: p.name + " Kopie", apps: p.apps, others: p.others, settings: p.settings)
+        var copy = DockProfile(name: String(localized: "\(p.name) Kopie"), apps: p.apps, others: p.others, settings: p.settings)
         copy.created = Date()
         profiles.append(copy)
         saveProfiles()
@@ -401,7 +423,7 @@ final class DockStore: ObservableObject {
         saveProfiles()
         activeProfileID = id
         if !hasChanges { reload() }
-        showToast("Aktuelles Dock in „\(profiles[i].name)“ gespeichert")
+        showToast(String(localized: "Aktuelles Dock in „\(profiles[i].name)“ gespeichert"))
     }
 
     func saveRealDockAsNewProfile(name: String) {
@@ -411,7 +433,7 @@ final class DockStore: ObservableObject {
         saveProfiles()
         activeProfileID = p.id
         if !hasChanges { reload() }
-        showToast("Profil „\(name)“ angelegt")
+        showToast(String(localized: "Profil „\(name)“ angelegt"))
     }
 
     func moveProfiles(from: IndexSet, to: Int) {
@@ -437,7 +459,7 @@ final class DockStore: ObservableObject {
         // Editor-Stand setzen, ohne dass activeProfileID schon Dateien anfasst
         untracked { loadIntoEditor(p) }
         // Das Profil selbst ist schon der gespeicherte Stand → nicht zurückschreiben
-        apply(message: "Profil „\(p.name)“ angewendet", saveIntoProfile: false)
+        apply(message: String(localized: "Profil „\(p.name)“ angewendet"), saveIntoProfile: false)
         dockLog.notice("Profil \(p.name, privacy: .public): Dock neu gestartet nach \(Int(Date().timeIntervalSince(start) * 1000)) ms")
         activeProfileID = p.id
     }
@@ -450,7 +472,7 @@ final class DockStore: ObservableObject {
         }
         profiles[i].hotkey = hotkey
         saveProfiles()
-        if let hotkey { showToast("\(hotkey.display) wendet jetzt „\(profiles[i].name)“ an") }
+        if let hotkey { showToast(String(localized: "\(hotkey.display) wendet jetzt „\(profiles[i].name)“ an")) }
     }
 
     func setLocked(_ id: UUID, _ locked: Bool) {
@@ -459,32 +481,89 @@ final class DockStore: ObservableObject {
         saveProfiles()
     }
 
+    // MARK: Export / Import
+
+    /// Kennung für Dateien mit mehreren Profilen
+    private static let exportFormat = "DockOrganizer.profiles"
+
     func exportProfile(_ id: UUID) {
         guard let p = profiles.first(where: { $0.id == id }) else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.propertyList]
-        panel.nameFieldStringValue = "\(p.name).plist"
-        guard panel.runModal() == .OK, let url = panel.url,
-              let data = try? PropertyListSerialization.data(fromPropertyList: p.plist, format: .xml, options: 0)
-        else { return }
-        try? data.write(to: url)
+        let safe = p.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        exportPlist(p.plist, suggestedName: safe, success: String(localized: "Profil „\(p.name)“ exportiert"))
     }
 
+    /// Alle Profile in eine Datei – z. B. als Sicherung oder für einen anderen Mac.
+    func exportAllProfiles() {
+        guard !profiles.isEmpty else { return }
+        let d: [String: Any] = [
+            "format": Self.exportFormat, "version": 1, "exported": Date(),
+            "profiles": profiles.map(\.plist),
+        ]
+        exportPlist(d, suggestedName: String(localized: "Dock-Profile"),
+                    success: String(localized: "\(profiles.count) Profile exportiert"))
+    }
+
+    private func exportPlist(_ plist: Any, suggestedName: String, success: String) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.propertyList]
+        panel.nameFieldStringValue = suggestedName + ".plist"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: url, options: .atomic)
+            showToast(success)
+        } catch {
+            showToast(String(localized: "Export fehlgeschlagen: \(error.localizedDescription)"), error: true)
+        }
+    }
+
+    /// Importiert einzelne Profile und Dateien mit mehreren Profilen (auch eine kopierte profiles.plist).
+    /// Gibt das erste importierte Profil zurück.
     @discardableResult
-    func importProfile() -> DockProfile? {
+    func importProfiles() -> DockProfile? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.propertyList]
-        guard panel.runModal() == .OK, let url = panel.url,
-              let data = try? Data(contentsOf: url),
-              let d = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              var p = DockProfile(plist: d)
-        else { return nil }
-        p.id = UUID()
-        p.locked = false
-        p.hotkey = nil
-        profiles.append(p)
-        saveProfiles()
-        return p
+        panel.allowsMultipleSelection = true
+        panel.prompt = String(localized: "Importieren")
+        guard panel.runModal() == .OK else { return nil }
+
+        var imported: [DockProfile] = []
+        var unreadable: [String] = []
+        for url in panel.urls {
+            let obj = (try? Data(contentsOf: url))
+                .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) }
+            let dicts: [[String: Any]]
+            if let d = obj as? [String: Any], let arr = d["profiles"] as? [[String: Any]] {
+                dicts = arr
+            } else if let d = obj as? [String: Any] {
+                dicts = [d]
+            } else if let arr = obj as? [[String: Any]] {
+                dicts = arr
+            } else {
+                dicts = []
+            }
+            let found = dicts.compactMap(DockProfile.init(plist:))
+            if found.isEmpty { unreadable.append(url.lastPathComponent); continue }
+            for var p in found {
+                p.id = UUID()
+                // Tastenkürzel nur übernehmen, wenn es noch frei ist
+                if let hk = p.hotkey, (profiles + imported).contains(where: { $0.hotkey == hk }) { p.hotkey = nil }
+                imported.append(p)
+            }
+        }
+
+        if !imported.isEmpty {
+            profiles += imported
+            saveProfiles()
+        }
+        if !unreadable.isEmpty {
+            showToast(String(localized: "Keine Dock-Profile gefunden in: \(unreadable.joined(separator: ", "))"), error: true)
+        } else if imported.count == 1 {
+            showToast(String(localized: "Profil „\(imported[0].name)“ importiert"))
+        } else if imported.count > 1 {
+            showToast(String(localized: "\(imported.count) Profile importiert"))
+        }
+        return imported.first
     }
 }
 

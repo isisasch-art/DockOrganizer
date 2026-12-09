@@ -52,12 +52,18 @@ struct ContentView: View {
                         Label("Neues Profil", systemImage: "plus")
                     }
                     Spacer()
-                    Button {
-                        if let p = store.importProfile() { selection = .profile(p.id) }
+                    Menu {
+                        Button("Profile importieren …") {
+                            if let p = store.importProfiles() { selection = .profile(p.id) }
+                        }
+                        Button("Alle Profile exportieren …") { store.exportAllProfiles() }
+                            .disabled(store.profiles.isEmpty)
                     } label: {
-                        Image(systemName: "square.and.arrow.down")
+                        Image(systemName: "square.and.arrow.up.on.square")
                     }
-                    .help("Profil importieren")
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Profile importieren oder exportieren")
                 }
                 .buttonStyle(.borderless)
                 .padding(10)
@@ -273,7 +279,7 @@ struct EditorView: View {
                 .padding(.vertical, 6)
         }
         .navigationTitle("Anordnung")
-        .navigationSubtitle(store.editorProfile.map { "Profil: \($0.name)" + ($0.locked ? " (gesperrt)" : "") } ?? "")
+        .navigationSubtitle(store.editorProfile.map { $0.locked ? String(localized: "Profil: \($0.name) (gesperrt)") : String(localized: "Profil: \($0.name)") } ?? "")
         .inspector(isPresented: $showLibrary) {
             AppLibraryView()
                 .inspectorColumnWidth(min: 240, ideal: 280, max: 420)
@@ -335,7 +341,7 @@ struct DockItemRow: View {
 
     private var moveLabel: String {
         let n = store.selection.contains(item.id) ? store.selection.count : 1
-        return n > 1 ? "\(n) Apps in neuen Ordner …" : "In neuen Ordner …"
+        return n > 1 ? String(localized: "\(n) Apps in neuen Ordner …") : String(localized: "In neuen Ordner …")
     }
 
     var body: some View {
@@ -408,7 +414,7 @@ struct DockItemRow: View {
                     Button("Art") { store.update(item.id) { $0.setTileValue("arrangement", 5) } }
                 }
             }
-            if item.kind == "App" {
+            if item.isApp {
                 Button(moveLabel) {
                     let sel = store.selection.contains(item.id)
                         ? (store.apps + store.others).filter { store.selection.contains($0.id) }
@@ -474,6 +480,7 @@ struct OptionsView: View {
                 }
             }
             AppBehaviorSection()
+            LanguageSection()
             Section {
                 Text("Dock-Änderungen werden erst mit „Auf Dock anwenden“ (⌘S) übernommen. Dabei startet das Dock kurz neu.")
                     .font(.callout)
@@ -576,10 +583,10 @@ struct ProfileDetailView: View {
                         GroupBox("Dock-Optionen in diesem Profil") {
                             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
                                 GridRow { Text("Größe").foregroundStyle(.secondary); Text("\(Int(s.tilesize)) pt") }
-                                GridRow { Text("Position").foregroundStyle(.secondary); Text(["left": "Links", "right": "Rechts"][s.orientation] ?? "Unten") }
-                                GridRow { Text("Ausblenden").foregroundStyle(.secondary); Text(s.autohide ? "Automatisch" : "Nein") }
-                                GridRow { Text("Vergrößerung").foregroundStyle(.secondary); Text(s.magnification ? "\(Int(s.largesize)) pt" : "Aus") }
-                                GridRow { Text("Zuletzt benutzt").foregroundStyle(.secondary); Text(s.showRecents ? "Anzeigen" : "Ausblenden") }
+                                GridRow { Text("Position").foregroundStyle(.secondary); Text(s.orientation == "left" ? String(localized: "Links") : s.orientation == "right" ? String(localized: "Rechts") : String(localized: "Unten")) }
+                                GridRow { Text("Ausblenden").foregroundStyle(.secondary); Text(s.autohide ? String(localized: "Automatisch") : String(localized: "Nein")) }
+                                GridRow { Text("Vergrößerung").foregroundStyle(.secondary); Text(s.magnification ? "\(Int(s.largesize)) pt" : String(localized: "Aus")) }
+                                GridRow { Text("Zuletzt benutzt").foregroundStyle(.secondary); Text(s.showRecents ? String(localized: "Anzeigen") : String(localized: "Ausblenden")) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(6)

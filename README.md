@@ -20,12 +20,14 @@ Eine macOS-App, mit der du dein Dock ordnest und zwischen verschiedenen Anordnun
 - Beliebig viele Anordnungen samt Dock-Optionen als Profil speichern
 - Wechseln per **globalem Tastenkürzel** (z. B. ⌃⌥1 … ⌃⌥9), über das **Menüleisten-Symbol**, das Rechtsklick-Menü am App-Symbol oder einen **„Profile“-Stapel** im Dock
 - Beim Wechsel per Tastenkürzel erscheint sofort eine Einblendung mit dem Profilnamen
-- Profile sperren, duplizieren, umbenennen, exportieren und importieren (`.plist`)
-- Nach jedem Wechsel prüft die App, ob das Dock alles übernommen hat, und schreibt bei Bedarf automatisch ein zweites Mal
+- Profile sperren, duplizieren, umbenennen, einzeln exportieren
+- **Alle Profile auf einmal exportieren** und wieder importieren (`.plist`), z. B. als Sicherung oder für einen anderen Mac. Der Import nimmt einzelne Profile, Sammeldateien und auch eine kopierte `profiles.plist`
+- Nach jedem Wechsel prüft die App rund eine Sekunde später, ob das Dock alles übernommen hat, und schreibt bei Bedarf sofort noch einmal (bis zu drei Versuche)
 
 **App**
 - Bei der Anmeldung automatisch starten
 - Im Hintergrund ausführen: kein Symbol im Dock, nur das Menüleisten-Symbol; Tastenkürzel funktionieren weiter
+- Oberfläche auf **Deutsch oder Englisch** (Optionen → Sprache; gilt nach einem Neustart der App)
 
 ## Download
 
@@ -93,13 +95,12 @@ Mit `NOTARIZE=1 ./build.sh` wird die App zusätzlich bei Apple notarisiert. Daf�
 
 ## Bekannte Einschränkungen
 
-- **Jeder Wechsel startet das Dock neu.** macOS übernimmt geänderte Dock-Einträge nur nach einem Neustart des Docks. Das dauert je nach Mac und Symbolgröße etwa 0,5 bis 2 Sekunden. Bei sehr schnellen Wechseln hintereinander fasst die App die Neustarts zusammen (höchstens einer pro Sekunde).
+- **Jeder Wechsel startet das Dock neu.** macOS übernimmt geänderte Dock-Einträge nur nach einem Neustart des Docks. Das dauert je nach Mac und Symbolgröße etwa 0,5 bis 2 Sekunden. Bei sehr schnellen Wechseln hintereinander fasst die App die Neustarts zusammen (höchstens einer pro halbe Sekunde).
 - Meldungen im App-Fenster erscheinen nur, wenn das Fenster offen ist. Ohne offenes Fenster gibt es die Einblendung nur beim Tastenkürzel und bei Fehlern.
 - Ordner und Dokumente lassen sich doppelt hinzufügen (bei Apps wird das verhindert).
 - „Neuer Ordner“ lässt sich auch ohne ausgewählte App anlegen; dann entsteht ein leerer Ordner.
 - Schlägt „Apps in diesen Ordner legen …“ fehl, gibt es keine Meldung.
 - Der Autostart nutzt die Anmeldeobjekte von macOS (`SMAppService`). Mit einer nur ad hoc signierten App ist er noch nicht getestet.
-- Die Oberfläche ist nur auf Deutsch.
 
 ## Zurück zum ursprünglichen Dock
 

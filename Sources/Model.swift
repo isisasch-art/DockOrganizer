@@ -15,16 +15,36 @@ enum DockPrefs {
         CFPreferencesSetAppValue(key as CFString, value.map { $0 as AnyObject }, domain)
     }
 
+    /// Prozess-ID des laufenden Docks
+    /// Direkt beim System nachgefragt – die App-Liste von NSWorkspace hinkt nach einem Neustart hinterher.
+    static var dockPID: pid_t? {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return nil }
+        var pids = [pid_t](repeating: 0, count: Int(count) + 32)
+        let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        let uid = getuid()
+        var name = [CChar](repeating: 0, count: 64)
+        for pid in pids.prefix(Int(max(n, 0))) where pid > 0 {
+            var info = proc_bsdinfo()
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0,
+                  info.pbi_uid == uid, info.pbi_status != UInt32(SZOMB) else { continue }
+            if proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "Dock" { return pid }
+        }
+        return nil
+    }
+
     static func restartDock() {
-        // Direkt das Signal senden – schneller als killall als eigenen Prozess zu starten.
+        // SIGKILL statt SIGTERM: Beim normalen Beenden schreibt das Dock seinen noch nicht gesicherten
+        // Stand (das vorherige Profil) zurück und überschreibt damit das gerade geschriebene Profil.
+        // SIGKILL lässt ihm dazu keine Gelegenheit; launchd startet das Dock wie gewohnt neu.
         let docks = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
         if !docks.isEmpty {
-            docks.forEach { kill($0.processIdentifier, SIGTERM) }
+            docks.forEach { kill($0.processIdentifier, SIGKILL) }
             return
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        p.arguments = ["Dock"]
+        p.arguments = ["-KILL", "Dock"]
         try? p.run()
     }
 }
@@ -50,20 +70,22 @@ struct DockItem: Identifiable {
     }
 
     var label: String {
-        if isSpacer { return isSmallSpacer ? "Kleiner Abstand" : "Abstand" }
+        if isSpacer { return isSmallSpacer ? String(localized: "Kleiner Abstand") : String(localized: "Abstand") }
         if let l = tileData["file-label"] as? String, !l.isEmpty { return l }
         if let l = tileData["label"] as? String, !l.isEmpty { return l }
-        return url?.deletingPathExtension().lastPathComponent ?? "Unbekannt"
+        return url?.deletingPathExtension().lastPathComponent ?? String(localized: "Unbekannt")
     }
 
     var kind: String {
-        if isSpacer { return "Abstand" }
+        if isSpacer { return String(localized: "Abstand") }
         switch tileType {
-        case "directory-tile": return "Ordner"
-        case "url-tile": return "Link"
-        default: return url?.pathExtension == "app" ? "App" : "Dokument"
+        case "directory-tile": return String(localized: "Ordner")
+        case "url-tile": return String(localized: "Link")
+        default: return isApp ? String(localized: "App") : String(localized: "Dokument")
         }
     }
+
+    var isApp: Bool { tileType == "file-tile" && url?.pathExtension == "app" }
 
     var isMissing: Bool {
         guard let url, url.isFileURL else { return false }
