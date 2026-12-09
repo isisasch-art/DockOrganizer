@@ -204,3 +204,8 @@
 "„Profile“-Stapel entfernt" = "Removed “Profiles” stack";
 "„Profile“-Stapel im Dock anzeigen" = "Show “Profiles” stack in the Dock";
 "„Profile“-Stapel zum Dock hinzugefügt" = "Added “Profiles” stack to the Dock";
+"Version %@ (Build %@)" = "Version %1$@ (Build %2$@)";
+"Dock Organizer auf GitHub" = "Dock Organizer on GitHub";
+"Fehler melden …" = "Report a Problem …";
+"Info" = "About";
+"Version" = "Version";

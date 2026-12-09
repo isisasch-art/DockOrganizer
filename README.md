@@ -28,10 +28,11 @@ Eine macOS-App, mit der du dein Dock ordnest und zwischen verschiedenen Anordnun
 - Bei der Anmeldung automatisch starten
 - Im Hintergrund ausführen: kein Symbol im Dock, nur das Menüleisten-Symbol; Tastenkürzel funktionieren weiter
 - Oberfläche auf **Deutsch oder Englisch** (Optionen → Sprache; gilt nach einem Neustart der App)
+- Versionsnummer und Link zu GitHub im Menü **Hilfe** und unter **Optionen → Info**
 
 ## Download
 
-**[⬇ Dock Organizer herunterladen](https://github.com/isisasch-art/DockOrganizer/releases)**: beim neuesten Eintrag unter *Assets* die Datei `DockOrganizer-1.0.zip` laden.
+**[⬇ Dock Organizer herunterladen](https://github.com/isisasch-art/DockOrganizer/releases)**: beim neuesten Eintrag unter *Assets* die Datei `DockOrganizer-1.2.zip` laden.
 
 - macOS 14 (Sonoma) oder neuer
 - läuft auf Apple Silicon und Intel-Macs
@@ -71,7 +72,7 @@ Das Skript:
 1. baut die App im Release-Modus, universell für Apple Silicon und Intel,
 2. erzeugt `build/Dock Organizer.app` samt Symbol,
 3. signiert sie: mit einem „Developer ID Application“-Zertifikat, falls eins im Schlüsselbund liegt, sonst nur ad hoc (auf anderen Macs blockiert macOS sie dann beim ersten Start, siehe „Installieren“),
-4. legt `build/DockOrganizer-1.0.zip` an,
+4. legt `build/DockOrganizer-<Version>.zip` an (z. B. `DockOrganizer-1.2.zip`),
 5. **beendet eine laufende Dock-Organizer-Instanz und ersetzt `/Applications/Dock Organizer.app`**.
 
 Mit `NOTARIZE=1 ./build.sh` wird die App zusätzlich bei Apple notarisiert. Dafür sind ein Developer-ID-Zertifikat und einmalig `xcrun notarytool store-credentials` nötig (siehe Kommentar in `build.sh`).

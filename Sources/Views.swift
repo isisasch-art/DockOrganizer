@@ -481,6 +481,7 @@ struct OptionsView: View {
             }
             AppBehaviorSection()
             LanguageSection()
+            AboutSection()
             Section {
                 Text("Dock-Änderungen werden erst mit „Auf Dock anwenden“ (⌘S) übernommen. Dabei startet das Dock kurz neu.")
                     .font(.callout)

@@ -20,6 +20,7 @@ struct DockOrganizerApp: App {
                 Button("Alle Profile exportieren …") { store.exportAllProfiles() }
                     .disabled(store.profiles.isEmpty)
             }
+            HelpCommands()
         }
 
         MenuBarExtra("Dock Organizer", systemImage: "dock.rectangle") {
